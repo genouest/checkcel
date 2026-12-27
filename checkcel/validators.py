@@ -505,7 +505,10 @@ class LinkedSetValidator(Validator):
             row_dict[key]['max'] = row - 1
         for key, values in row_dict.items():
             new_range = DefinedName(key, attr_text='{}!${}${}:${}${}'.format(quote_sheetname(additional_worksheet.title), additional_column, values['min'], additional_column, values['max']))
-            workbook.defined_names.append(new_range)
+            if hasattr(workbook.defined_names, "add"):
+                workbook.defined_names.add(new_range)
+            else:  # openpyxl < 3.1
+                workbook.defined_names.append(new_range)
         params["formula1"] = "INDIRECT(${}2)".format(set_columns[self.linked_column])
         dv = DataValidation(**params)
         dv.add("{}2:{}1048576".format(column, column))
