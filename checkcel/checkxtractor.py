@@ -24,7 +24,9 @@ class Checkxtractor(object):
 
     def extract(self):
         self.wb = load_workbook(self.source)
-        for name in self.wb.defined_names.definedName:
+        # openpyxl 3.1 replaced DefinedNameList with a dictionary.
+        names = self.wb.defined_names
+        for name in names.values() if hasattr(names, "values") else names.definedName:
             if name.destinations:
                 self.names[name.name] = name.destinations
         self.ws = self.wb.worksheets[self.sheet]
