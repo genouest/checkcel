@@ -23,6 +23,7 @@ class Validator(object):
         self.invalid_dict = {
             "invalid_set": set(),
             "invalid_rows": set(),
+            "invalid_empty": set(),
             "invalid_unique": defaultdict(set)
         }
 
@@ -71,6 +72,14 @@ class Validator(object):
             if not all([col in row for col in linked_columns]):
                 raise BadValidatorException("One of more linked column for empty_ok_unless {} is not in file columns".format(linked_columns))
         self.empty_check = True
+
+    def _record_invalid(self, field, row_number):
+        """Keep rejected blanks separate from values that failed a format check."""
+        self.invalid_dict["invalid_rows"].add(row_number)
+        if field is None or (isinstance(field, str) and field == ""):
+            self.invalid_dict["invalid_empty"].add(row_number)
+        else:
+            self.invalid_dict["invalid_set"].add(field)
 
     def _can_be_empty(self, row):
         if self.empty_ok_if:
@@ -187,8 +196,7 @@ class TextValidator(Validator):
             return
 
         if not field and not self._can_be_empty(row):
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(
                 "Field cannot be empty"
             )
@@ -250,12 +258,10 @@ class CastValidator(Validator):
                     raise ValueError
 
                 if self.min is not None and field < self.min:
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("{} is below min value {}".format(field, self.min))
                 if self.max is not None and field > self.max:
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("{} is above max value {}".format(field, self.max))
 
                 if field and self.unique:
@@ -265,8 +271,7 @@ class CastValidator(Validator):
                     self.unique_values.add(field)
 
         except ValueError as e:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(e)
 
     @property
@@ -360,8 +365,7 @@ class SetValidator(Validator):
             field = field.strip()
 
         if not (field or self._can_be_empty(row)):
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(
                 "'{}' is invalid".format(field)
             )
@@ -369,8 +373,7 @@ class SetValidator(Validator):
             return
 
         if str(field) not in self.valid_values:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(
                 "'{}' is invalid".format(field)
             )
@@ -471,8 +474,7 @@ class LinkedSetValidator(Validator):
             self.invalid_dict["invalid_rows"].add(row_number)
             raise ValidationException("Linked column {} value {} is not in valid values".format(self.linked_column, related_column_value))
         if field not in self.valid_values[related_column_value]:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException("Value {} is not in allowed values".format(field))
 
         if field and self.unique:
@@ -578,13 +580,11 @@ class DateValidator(Validator):
                 date = parser.parse(field, dayfirst=self.day_first).date()
 
                 if self.before and not date < parser.parse(self.before, dayfirst=self.day_first).date():
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("Value {} is not before {}".format(field, self.before))
 
                 if self.after and not date > parser.parse(self.after, dayfirst=self.day_first).date():
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("Value {} is not after {}".format(field, self.after))
 
                 if field and self.unique:
@@ -594,8 +594,7 @@ class DateValidator(Validator):
                     self.unique_values.add(field)
 
         except parser.ParserError as e:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(e)
 
     @property
@@ -687,13 +686,11 @@ class TimeValidator(Validator):
                 time = parser.parse(field).time()
 
                 if self.before and not time < parser.parse(self.before).time():
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("Value {} is not before {}".format(field, self.before))
 
                 if self.after and not time > parser.parse(self.after).time():
-                    self.invalid_dict["invalid_set"].add(field)
-                    self.invalid_dict["invalid_rows"].add(row_number)
+                    self._record_invalid(field, row_number)
                     raise ValidationException("Value {} is not after {}".format(field, self.after))
 
                 if field and self.unique:
@@ -703,8 +700,7 @@ class TimeValidator(Validator):
                     self.unique_values.add(field)
 
         except parser.ParserError as e:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException(e)
 
     @property
@@ -772,8 +768,7 @@ class EmailValidator(Validator):
             try:
                 validate_email(field)
             except EmailNotValidError as e:
-                self.invalid_dict["invalid_set"].add(field)
-                self.invalid_dict["invalid_rows"].add(row_number)
+                self._record_invalid(field, row_number)
                 raise ValidationException(e)
             if self.unique:
                 if field in self.unique_values:
@@ -846,8 +841,7 @@ class OntologyValidator(Validator):
         if field not in self.validated_terms:
             ontological_term = self._validate_ontological_term(field)
             if not ontological_term:
-                self.invalid_dict["invalid_set"].add(field)
-                self.invalid_dict["invalid_rows"].add(row_number)
+                self._record_invalid(field, row_number)
                 raise ValidationException("{} is not an ontological term".format(field))
             self.validated_terms.add(field)
         if field and self.unique:
@@ -982,8 +976,7 @@ class UniqueValidator(Validator):
             if self._can_be_empty(row):
                 return
             else:
-                self.invalid_dict["invalid_set"].add(field)
-                self.invalid_dict["invalid_rows"].add(row_number)
+                self._record_invalid(field, row_number)
                 raise ValidationException(
                     "Field cannot be empty"
                 )
@@ -1094,8 +1087,7 @@ class VocabulaireOuvertValidator(Validator):
         if field not in self.validated_terms:
             ontological_term, _ = self._validate_vo_term(field)
             if not ontological_term:
-                self.invalid_dict["invalid_set"].add(field)
-                self.invalid_dict["invalid_rows"].add(row_number)
+                self._record_invalid(field, row_number)
                 raise ValidationException("{} is not an ontological term".format(field))
             self.validated_terms.add(field)
 
@@ -1240,8 +1232,7 @@ class RegexValidator(Validator):
 
         matches = re.findall(self.regex, field)
         if not len(matches) == 1:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException("{} does not match regex {}".format(field, self.regex))
 
         if field and self.unique:
@@ -1337,8 +1328,7 @@ class GPSValidator(Validator):
 
         matches = re.findall(regex, field)
         if not len(matches) == 1:
-            self.invalid_dict["invalid_set"].add(field)
-            self.invalid_dict["invalid_rows"].add(row_number)
+            self._record_invalid(field, row_number)
             raise ValidationException("{} is not a valid GPS coordinate")
         if field and self.unique:
             if field in self.unique_values:

@@ -50,7 +50,8 @@ class Checkcel(Checkplate):
 
     def _log_validator_failures(self):
         for field_name, validator in self.validators.items():
-            if validator.bad['invalid_set'] or validator.bad['invalid_unique']:
+            empty_rows = validator.bad.get('invalid_empty', set())
+            if empty_rows or validator.bad['invalid_set'] or validator.bad['invalid_unique']:
                 self.error(
                     "  {} failed {} time(s) ({:.1%}) on field: '{}'".format(
                         validator.__class__.__name__,
@@ -59,13 +60,16 @@ class Checkcel(Checkplate):
                         field_name,
                     )
                 )
+                if empty_rows:
+                    rows = ", ".join(map(str, sorted(empty_rows)))
+                    self.error("    Empty fields in rows: [{}]".format(rows))
                 if validator.bad['invalid_set']:
                     try:
                         # If self.bad is iterable, it contains the fields which
                         # caused it to fail
                         data = validator.bad
                         wrong_terms = ", ".join(["'{}'".format(val) for val in data["invalid_set"]])
-                        wrong_rows = ", ".join([str(val) for val in data["invalid_rows"]])
+                        wrong_rows = ", ".join(map(str, sorted(data["invalid_rows"] - empty_rows)))
                         self.error(
                             "    Invalid fields: [{}] in rows: [{}]".format(wrong_terms, wrong_rows)
                         )
